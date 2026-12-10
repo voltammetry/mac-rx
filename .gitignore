@@ -1,0 +1,11 @@
+build/
+__pycache__/
+*.pyc
+*.jou
+*.log
+*.str
+xsim.dir/
+.Xil/
+*.wdb
+*.pb
+.DS_Store
