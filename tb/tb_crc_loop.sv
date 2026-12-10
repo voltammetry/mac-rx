@@ -1,10 +1,9 @@
-// ===========================================================================
-// tb_crc_loop.sv -- Self-checking testbench for crc_loop_bench.
+// tb_crc_loop.sv
+// self checking testbench for crc_loop_bench
 //
-// Sends random multi-word "frames" through the parallel CRC and compares the
-// result with a plain bit-at-a-time CRC written right here. Prints PASS/FAIL.
-// Parameters (xelab -generic_top): W, DPIPE, NPARTS
-// ===========================================================================
+// pushes random multi word "frames" through the parallel crc and compares
+// against a plain bit at a time crc written right here. prints PASS or FAIL
+// params (xelab -generic_top): W, DPIPE, NPARTS
 `timescale 1ns/1ps
 
 module tb_crc_loop;
@@ -12,7 +11,7 @@ module tb_crc_loop;
   parameter int DPIPE  = 1;
   parameter int NPARTS = 4;
 
-  localparam int LAT = DPIPE + 2;  // input reg + DPIPE regs + crc register
+  localparam int LAT = DPIPE + 2;  // input reg + DPIPE regs + crc reg
 
   logic clk = 1'b0, rst = 1'b1;
   always #2 clk = ~clk;

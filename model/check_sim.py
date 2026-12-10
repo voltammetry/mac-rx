@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """
-check_sim.py -- Compares the testbench's output file with the expected frames.
+check_sim.py
+compares the testbench output file with the expected frames
 
   python3 check_sim.py W OUT_FILE EXPECTED_JSON
 
-Each line of OUT_FILE is one output word:
+each line of OUT_FILE is one output word:
   first last keep(hex) data(hex) bad crc_err runt long
-Exit code 0 = pass.
+exit code 0 means pass
 """
 import json
 import sys

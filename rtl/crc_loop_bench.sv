@@ -1,15 +1,14 @@
-// ===========================================================================
-// crc_loop_bench.sv -- Just the CRC loop, for measuring how its speed changes
-// with width. Goes up to W = 64 bytes (512 bits) per clock, which is wider
-// than the full receiver supports, so the CRC effect can be seen on its own.
+// crc_loop_bench.sv
+// just the crc loop, to see how its speed changes with width. goes up to
+// W=64 bytes (512 bits) per clock, wider than the full receiver supports,
+// so the crc effect shows up on its own
 //
-// Each clock with in_valid=1 adds one full W-byte word to the CRC. in_first
-// restarts the CRC for a new frame. crc_out is the CRC register (no final
-// inversion). DPIPE has the same meaning as in mac_rx.sv:
-//   0 = data half and loop half in the same cycle (unsplit)
-//   1 = data half registered one cycle early (split)
-//   2 = data half cut into NPARTS pieces, pieces XORed one cycle later
-// ===========================================================================
+// every clock with in_valid=1 adds one full W byte word to the crc.
+// in_first restarts it for a new frame. crc_out is the raw crc register
+// (no final inversion). DPIPE means the same thing as in mac_rx.sv:
+//   0  data half and loop half in the same cycle (unsplit)
+//   1  data half registered a cycle early (split)
+//   2  data half cut into NPARTS pieces, pieces xored a cycle later
 module crc_loop_bench
   import crc32_pkg::*;
 #(
@@ -38,7 +37,7 @@ module crc_loop_bench
     piece[8*BPP*j +: 8*BPP] = x[8*BPP*j +: 8*BPP];
   endfunction
 
-  // input register so every timing path starts at a flip-flop
+  // input reg so every timing path starts at a flop
   logic           r_valid, r_first;
   logic [8*W-1:0] r_data;
   always_ff @(posedge clk) begin

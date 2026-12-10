@@ -1,16 +1,15 @@
-# =============================================================================
-# sim.tcl -- Runs every testbench in the Vivado simulator (xsim).
+# sim.tcl
+# runs every testbench in vivado's simulator (xsim)
 #
 #   vivado -mode batch -source scripts/sim.tcl
 #
-# (run it from the project's top folder, or from anywhere -- paths are found
-# relative to this script). Needs Python 3 on your PATH as python3 or python.
+# run it from the project folder (or anywhere really, paths are relative to
+# this script). needs python 3 on your PATH as python3, python or py
 #
-# For each receiver version it: writes test vectors with the Python model,
-# compiles + runs tb_mac_rx, and checks the output against the reference.
-# Then it runs the self-checking CRC testbench at every width up to 64 bytes.
-# Results: build/sim/summary.txt
-# =============================================================================
+# for each receiver version it writes test vectors with the python model,
+# compiles and runs tb_mac_rx, and checks the output against the reference.
+# then it runs the self checking crc testbench at every width up to 64 bytes
+# results go in build/sim/summary.txt
 set root  [file normalize [file join [file dirname [info script]] ..]]
 set build [file join $root build sim]
 file mkdir $build
@@ -24,14 +23,14 @@ proc find_python {} {
 }
 set py [find_python]
 
-# run a command, print its output, return 1 on success
+# run a command, print the output, return 1 if it worked
 proc run {args} {
   set rc [catch {exec {*}$args 2>@1} out]
   puts $out
   return [expr {$rc == 0}]
 }
 
-# find a Vivado command-line tool (xvlog, xelab, xsim)
+# find a vivado command line tool (xvlog, xelab, xsim)
 proc tool {name} {
   set t [auto_execok $name]
   if {$t ne ""} { return $t }
@@ -47,7 +46,7 @@ proc tool {name} {
 set summary {}
 proc note {s} { global summary; lappend summary $s; puts ">>> $s" }
 
-# ---------------------------------------------------------------- compile once
+# compile once
 set srcs [list \
   [file join $root rtl crc32_pkg.sv] \
   [file join $root rtl mac_rx.sv] \
@@ -58,7 +57,7 @@ if {![run {*}[tool xvlog] -sv {*}$srcs]} {
   error "xvlog failed -- see messages above"
 }
 
-# ------------------------------------------------------------ receiver tests
+# receiver tests
 # {W DPIPE label}
 set rx_cfgs {
   {1  0 V1}
@@ -87,7 +86,7 @@ foreach cfg $rx_cfgs {
   note [format "%-4s %-11s W=%-2d DPIPE=%d  %s" RX $label $W $D [expr {$ok ? "PASS" : "FAIL"}]]
 }
 
-# ---------------------------------------------------------- CRC-only tests
+# crc only tests
 foreach W {1 2 4 8 16 32 64} {
   foreach D {0 1 2} {
     set snap crc_w${W}_d${D}

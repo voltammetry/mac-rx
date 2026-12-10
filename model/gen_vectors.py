@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """
-gen_vectors.py -- Writes test vectors for tb_mac_rx.sv.
+gen_vectors.py
+writes test vectors for tb_mac_rx.sv
 
   python3 gen_vectors.py W OUTDIR [--seed N] [--frames N]
 
-Creates
-  OUTDIR/stim_W<W>.txt       one line per clock: "<rx_dv hex> <rx_data hex>"
+makes
+  OUTDIR/stim_W<W>.txt       one line per clock, "<rx_dv hex> <rx_data hex>"
   OUTDIR/expected_W<W>.json  the frames the reference model says should come
                              out, with their good/bad flags
 """

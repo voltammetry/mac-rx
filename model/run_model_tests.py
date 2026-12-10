@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """
-run_model_tests.py -- Checks the register-level model (RxModel) against the
-reference (the spec) for every configuration we plan to build.
+run_model_tests.py
+checks the register level model (RxModel) against the reference (the spec)
+for every config we plan to build
 
-Usage:  python3 run_model_tests.py [--quick]
+usage: python3 run_model_tests.py [--quick]
 """
 import sys
 import time
 
 from mac_model import RxModel, collect, compare, good_frame, make_stream, reference_rx
 
-CONFIGS = [  # (W bytes/cycle, dpipe, label)
+CONFIGS = [  # (W bytes per cycle, dpipe, label)
     (1, 0, "V1  W=1  CRC unsplit"),
     (8, 0, "V2  W=8  CRC unsplit"),
     (8, 1, "V3  W=8  CRC split"),
@@ -28,7 +29,7 @@ def run(W, dpipe, seed, nframes):
     want = reference_rx(stream)
     m = RxModel(W, dpipe)
     outs = [m.step(dv, d) for dv, d in words]
-    for _ in range(m.D + 10):                      # flush the pipeline
+    for _ in range(m.D + 10):                      # flush the pipe
         outs.append(m.step(0, 0))
     got, errs = collect(outs, W)
     errs += m.check_errors + compare(got, want)
@@ -37,7 +38,7 @@ def run(W, dpipe, seed, nframes):
 
 
 def latency(W, dpipe):
-    """Cycles from the first frame byte entering to it leaving."""
+    """cycles from the first frame byte going in to it coming out"""
     import random
     stream = [(0, 0)] * (2 * W) + [(1, 0x55)] * 7 + [(1, 0xD5)]
     stream += [(1, b) for b in good_frame(random.Random(5), 100)] + [(0, 0)] * (40 * W)

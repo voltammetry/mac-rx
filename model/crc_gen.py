@@ -1,28 +1,27 @@
 #!/usr/bin/env python3
 """
-crc_gen.py -- Builds the parallel CRC-32 update equations for Ethernet and
-writes them out as a SystemVerilog package (rtl/crc32_pkg.sv).
+crc_gen.py
+builds the parallel crc32 update equations for ethernet and writes them out
+as a systemverilog package (rtl/crc32_pkg.sv)
 
-The idea (proposal Sec. II-C): if the receiver takes in k bytes per cycle,
-the CRC register after those k bytes is
+the idea (proposal sec II.C): taking in k bytes per cycle, the crc register
+after those k bytes is
 
-    crc_new = A_k * crc_old  XOR  B_k * data          (all math in GF(2))
+    crc_new = A_k * crc_old  xor  B_k * data       (all math in GF(2))
 
-A_k is a 32x32 bit matrix and B_k is a 32x(8k) bit matrix. Row i of each
-matrix says which input bits get XORed together to make bit i of crc_new.
-Because the update is linear, we can find every column of A_k and B_k by
-feeding in one '1' bit at a time to a plain bit-serial CRC and seeing what
-comes out. That is all this script does.
+A_k is 32x32 bits, B_k is 32x(8k). row i of each says which input bits get
+xored together to make bit i of crc_new. since the update is linear you can
+find every column by feeding one 1 bit at a time into a plain bit serial crc
+and seeing what comes out. that's all this script does
 
-Conventions (these match zlib / Python's zlib.crc32 and the 802.3 wire order):
-  * "Reflected" CRC: bits are processed LSB first, polynomial 0xEDB88320.
-  * Data bus: byte i of a word sits in bits [8i+7:8i], and byte 0 is the
-    byte that arrived first on the wire.
-  * The register starts at 0xFFFFFFFF. zlib.crc32(x) == ~register.
-  * If you run the register over a good frame *including its 4 FCS bytes*,
-    you always end up with the same constant: the residue 0xDEBB20E3.
+conventions (match python's zlib.crc32 and 802.3 wire order):
+  * reflected crc, lsb first, poly 0xEDB88320
+  * byte i of a word is bits [8i+7:8i], byte 0 arrived first
+  * register starts at 0xFFFFFFFF, zlib.crc32(x) == ~register
+  * run the register over a good frame *including* its 4 fcs bytes and you
+    always land on the same constant, the residue 0xDEBB20E3
 
-Run:  python3 crc_gen.py            (writes ../rtl/crc32_pkg.sv, prints table)
+run: python3 crc_gen.py   (writes ../rtl/crc32_pkg.sv, prints the table)
 """
 import math
 import os
@@ -31,12 +30,12 @@ import zlib
 
 POLY = 0xEDB88320
 INIT = 0xFFFFFFFF
-SIZES = [1, 2, 4, 8, 16, 32, 64]          # bytes per cycle we generate for
+SIZES = [1, 2, 4, 8, 16, 32, 64]          # bytes per cycle to generate
 MAXBYTES = max(SIZES)
 
 
 def crc_serial(c, data: bytes):
-    """Reference: bit-at-a-time CRC register update (no init/final XOR)."""
+    """reference: bit at a time crc register update, no init or final xor"""
     for b in data:
         c ^= b
         for _ in range(8):
@@ -45,9 +44,9 @@ def crc_serial(c, data: bytes):
 
 
 def build_matrices(k):
-    """Return (A_rows, B_rows): lists of 32 int bitmasks.
-    A_rows[i] has bit j set if crc_old[j] feeds crc_new[i].
-    B_rows[i] has bit j set if data[j] feeds crc_new[i]."""
+    """returns (A_rows, B_rows), each a list of 32 int bitmasks.
+    A_rows[i] bit j is set if crc_old[j] feeds crc_new[i],
+    B_rows[i] bit j is set if data[j] feeds crc_new[i]"""
     zero = bytes(k)
     a_cols = [crc_serial(1 << j, zero) for j in range(32)]
     b_cols = [crc_serial(0, (1 << j).to_bytes(k, "little")) for j in range(8 * k)]
@@ -57,7 +56,7 @@ def build_matrices(k):
 
 
 def apply(A, B, c, d):
-    """Use the matrices to update the CRC (what the hardware does)."""
+    """update the crc using the matrices (what the hardware does)"""
     out = 0
     for i in range(32):
         bit = (bin(c & A[i]).count("1") + bin(d & B[i]).count("1")) & 1
@@ -66,7 +65,7 @@ def apply(A, B, c, d):
 
 
 def raw_crc(data: bytes, c=INIT):
-    """Fast register value after `data` (uses zlib, which is ~register)."""
+    """fast register value after data, uses zlib (which gives ~register)"""
     return zlib.crc32(data, c ^ 0xFFFFFFFF) ^ 0xFFFFFFFF
 
 
@@ -86,7 +85,7 @@ def self_test(mats):
             got = apply(A, B, c, int.from_bytes(data, "little"))
             assert got == want, f"matrix mismatch at k={k}"
             assert raw_crc(data, c) == want, "zlib cross-check failed"
-    # residue is the same for every good frame
+    # residue should be the same for every good frame
     r = {residue() for _ in range(50)}
     assert r == {0xDEBB20E3}, r
     print("self-test passed: matrices match bit-serial CRC and zlib; "
@@ -104,7 +103,7 @@ def fanin_table(mats):
         b = max(bin(x).count("1") for x in B)
         x2 = math.ceil(math.log2(tot))
         l6 = lut_levels(tot)
-        split = lut_levels(a + 1)          # old-CRC terms + one registered data term
+        split = lut_levels(a + 1)          # old crc terms plus one registered data term
         rows.append((k, tot, a, b, x2, l6, split))
         print(f"{k:5d} {8*k:5d} {tot:6d} {a:7d} {b:5d} {x2:9d} {l6:9d} {split:22d}")
     return rows
@@ -121,24 +120,23 @@ def lut_levels(n):
 def emit_sv(mats, path):
     L = []
     w = L.append
-    w("// ---------------------------------------------------------------------")
-    w("// crc32_pkg.sv -- GENERATED by model/crc_gen.py. Do not edit by hand.")
+    w("// crc32_pkg.sv")
+    w("// generated by model/crc_gen.py, don't edit by hand")
     w("//")
-    w("// Parallel Ethernet CRC-32 (reflected, poly 0xEDB88320) update equations.")
-    w("//   crc_new = crc_a(crc_old, k) ^ crc_b(data, k)     for k bytes per cycle")
-    w("// Row i of A_k / B_k is a bit mask: bit i of the result is the XOR of the")
-    w("// input bits selected by that mask. Synthesis turns '^(x & MASK)' with a")
-    w("// constant MASK into exactly the XOR tree for that CRC bit.")
-    w("// Byte 0 of 'data' (bits [7:0]) is the byte that arrived first.")
-    w("// ---------------------------------------------------------------------")
+    w("// parallel ethernet crc32 update equations (reflected, poly 0xEDB88320)")
+    w("//   crc_new = crc_a(crc_old, k) ^ crc_b(data, k)    for k bytes per cycle")
+    w("// row i of A_k or B_k is a bit mask, bit i of the result is the xor of the")
+    w("// input bits it picks. with a constant mask, synthesis turns ^(x & MASK)")
+    w("// into exactly the xor tree for that crc bit")
+    w("// byte 0 of data (bits [7:0]) is the one that arrived first")
     w("package crc32_pkg;")
     w("")
     w("  localparam logic [31:0] CRC_INIT    = 32'hFFFFFFFF;")
-    w("  localparam logic [31:0] CRC_RESIDUE = 32'hDEBB20E3; // register after good frame+FCS")
+    w("  localparam logic [31:0] CRC_RESIDUE = 32'hDEBB20E3; // register after a good frame plus fcs")
     w(f"  localparam int          CRC_MAXBYTES = {MAXBYTES};")
     w("")
     for k, (A, B) in mats.items():
-        w(f"  // ---- {k} byte(s) per update ----")
+        w(f"  // {k} byte(s) per update")
         a_items = ",\n    ".join(f"32'h{A[i]:08X}" for i in reversed(range(32)))
         w(f"  localparam logic [31:0][31:0] A_{k} = {{\n    {a_items}}};")
         hexw = MAXBYTES * 2
@@ -148,7 +146,7 @@ def emit_sv(mats, path):
         w(f"  localparam logic [31:0] K_{k} = 32'h{kinit:08X}; // A_{k} * CRC_INIT")
         w("")
     # selector functions
-    w("  // A_k * c   (the part that depends on the old CRC -- the loop)")
+    w("  // A_k * c, the part that depends on the old crc (the loop)")
     w("  function automatic logic [31:0] crc_a(input logic [31:0] c, input int nbytes);")
     w("    logic [31:0][31:0] m;")
     w("    case (nbytes)")
@@ -159,7 +157,7 @@ def emit_sv(mats, path):
     w("    for (int i = 0; i < 32; i++) crc_a[i] = ^(c & m[i]);")
     w("  endfunction")
     w("")
-    w("  // B_k * d   (the part that depends only on the new data)")
+    w("  // B_k * d, the part that only depends on the new data")
     w(f"  function automatic logic [31:0] crc_b(input logic [{8*MAXBYTES-1}:0] d, input int nbytes);")
     w(f"    logic [31:0][{8*MAXBYTES-1}:0] m;")
     w("    case (nbytes)")
@@ -170,7 +168,7 @@ def emit_sv(mats, path):
     w("    for (int i = 0; i < 32; i++) crc_b[i] = ^(d & m[i]);")
     w("  endfunction")
     w("")
-    w("  // A_k * CRC_INIT, a constant: used for the first word of a frame")
+    w("  // A_k * CRC_INIT, a constant used for the first word of a frame")
     w("  function automatic logic [31:0] crc_k(input int nbytes);")
     w("    case (nbytes)")
     for k in mats:

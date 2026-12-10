@@ -1,15 +1,13 @@
-// ===========================================================================
-// tb_mac_rx.sv -- Testbench for mac_rx.
+// tb_mac_rx.sv
+// testbench for mac_rx
 //
-// Reads the input words from a text file made by model/gen_vectors.py
-// (one line per clock: "<rx_dv hex> <rx_data hex>"), drives them into the
-// receiver one per clock, and writes every output word to another text file.
-// model/check_sim.py then rebuilds the frames from that file and compares
-// them bit for bit with what the reference model says should come out.
+// reads input words from a text file made by model/gen_vectors.py, one line
+// per clock ("<rx_dv hex> <rx_data hex>"), drives them in one per clock, and
+// dumps every output word to another file. model/check_sim.py then rebuilds
+// the frames and checks them bit for bit against the reference model
 //
-// Plusargs:  +STIM=<input file>   +OUT=<output file>
-// Parameters (set with xelab -generic_top): W, DPIPE
-// ===========================================================================
+// plusargs: +STIM=<input file> +OUT=<output file>
+// params (xelab -generic_top): W, DPIPE
 `timescale 1ns/1ps
 
 module tb_mac_rx;
@@ -18,7 +16,7 @@ module tb_mac_rx;
 
   logic clk = 1'b0;
   logic rst = 1'b1;
-  always #2 clk = ~clk;          // 250 MHz in simulation (the number does not matter)
+  always #2 clk = ~clk;          // 250 MHz in sim, doesn't really matter
 
   logic [W-1:0]   rx_dv   = '0;
   logic [8*W-1:0] rx_data = '0;
@@ -69,7 +67,7 @@ module tb_mac_rx;
     $finish;
   end
 
-  // record every output word: first last keep data bad crc_err runt long
+  // log every output word: first last keep data bad crc_err runt long
   always @(posedge clk) begin
     if (!rst && m_valid) begin
       $fwrite(fout, "%0d %0d %h %h %0d %0d %0d %0d\n",

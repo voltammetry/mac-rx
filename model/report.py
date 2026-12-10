@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """
-report.py -- Turns build/synth/results.csv into tables and plots for the report.
+report.py
+turns build/synth/results.csv into tables and plots for the report
 
   python3 model/report.py build/synth/results.csv
 
-Writes next to the CSV:
-  results.md            Markdown tables (receiver versions + CRC sweep)
-  results_table.tex     The receiver table as a LaTeX table (IEEE style)
-  crc_fmax.png          Max clock vs. bytes per cycle for the CRC loop
-  crc_throughput.png    Throughput vs. bytes per cycle for the CRC loop
-Latency (cycles) comes from the Python model, which matches the RTL cycle
-for cycle.
+writes next to the csv:
+  results.md            markdown tables (receiver versions and crc sweep)
+  results_table.tex     the receiver table as an ieee style latex table
+  crc_fmax.png          max clock vs bytes per cycle for the crc loop
+  crc_throughput.png    throughput vs bytes per cycle for the crc loop
+latency (cycles) comes from the python model, which matches the rtl cycle
+for cycle
 """
 import csv
 import os
@@ -32,7 +33,7 @@ def load(path):
 
 
 def short_pin(p):
-    """'dut/crc_q_reg[5]/D' -> 'crc_q'  (just the register name)"""
+    """turns 'dut/crc_q_reg[5]/D' into 'crc_q', just the register name"""
     p = p.strip('"').split("/")
     names = [x for x in p if x not in ("C", "D", "Q", "CE", "R", "S")]
     reg = names[-1] if names else "?"

@@ -1,22 +1,23 @@
 #!/usr/bin/env python3
 """
-mac_model.py -- Python models of the MAC receiver.
+mac_model.py
+python models of the mac receiver
 
-Two models live here:
+two models live here:
 
-1. reference_rx(): the *spec*. Works one byte at a time on the stream coming
-   from the PHY and says which frames should come out and whether each one
-   is good or bad. It knows nothing about clock cycles or bus widths.
+1. reference_rx() is the *spec*. it goes one byte at a time through the stream
+   from the phy and says which frames should come out and whether each one
+   is good or bad. knows nothing about clocks or bus widths
 
-2. RxModel: a *register-level* copy of rtl/mac_rx.sv. Every register in the
-   RTL has a field with the same name here, and step() does exactly what one
-   clock edge does in the hardware: compute every next value from the current
-   values, then update them all at once. If this model matches the reference
-   on thousands of frames, the architecture is right; the SystemVerilog is a
-   line-by-line translation of it.
+2. RxModel is a register level copy of rtl/mac_rx.sv. every register in the
+   rtl has a field with the same name here, and step() does exactly what one
+   clock edge does: work out every next value from the current ones, then
+   update them all at once. if this matches the reference on thousands of
+   frames the architecture is right, and the systemverilog is a line by line
+   translation of it
 
-The stimulus generator (make_stream) is also here so the SystemVerilog
-testbench and this model use the exact same test frames.
+the stimulus generator (make_stream) lives here too so the sv testbench and
+this model use the exact same test frames
 """
 import random
 import zlib
@@ -47,15 +48,13 @@ def crc_b(d, k):
     return sum((bin(d & B[i]).count("1") & 1) << i for i in range(32))
 
 
-# --------------------------------------------------------------------------
-# Reference model (the spec)
-# --------------------------------------------------------------------------
+# reference model (the spec)
 def reference_rx(byte_stream, minlen=64, maxlen=1518):
-    """byte_stream: list of (dv, byte). Returns list of dicts, one per frame."""
+    """byte_stream is a list of (dv, byte). returns one dict per frame"""
     frames, st, cur = [], IDLE, None
 
     def close():
-        if cur:  # a frame with zero bytes produces nothing
+        if cur:  # a zero byte frame produces nothing
             frames.append(verdict(bytes(cur), minlen, maxlen))
 
     for dv, b in byte_stream:
@@ -85,11 +84,9 @@ def verdict(data, minlen=64, maxlen=1518):
                 bad=crc_err or runt or long_)
 
 
-# --------------------------------------------------------------------------
-# Stimulus generator
-# --------------------------------------------------------------------------
+# stimulus generator
 def good_frame(rng, length):
-    """A frame of `length` bytes total (addresses..payload..FCS) with a good CRC."""
+    """a frame of length bytes total (addresses through fcs) with a good crc"""
     body = bytes(rng.getrandbits(8) for _ in range(length - 4))
     return body + zlib.crc32(body).to_bytes(4, "little")
 
@@ -112,9 +109,9 @@ def flip_bits(rng, data, kind):
 
 
 def make_stream(W, seed=1, nframes=200, min_gap=12, sweep=True):
-    """Returns (words, byte_stream, notes).
-    words: list of (dv_mask, data_int) -- one entry per clock cycle.
-    The design needs: idle gap between runs >= W bytes and >= min_gap."""
+    """returns (words, byte_stream, notes).
+    words is a list of (dv_mask, data_int), one per clock.
+    the design needs the idle gap between runs to be >= W bytes and >= min_gap"""
     rng = random.Random(seed)
     stream = []
     notes = []
@@ -122,7 +119,7 @@ def make_stream(W, seed=1, nframes=200, min_gap=12, sweep=True):
 
     def idle(n):
         for _ in range(n):
-            stream.append((0, rng.getrandbits(8)))   # junk data on idle lanes
+            stream.append((0, rng.getrandbits(8)))   # junk on idle lanes
 
     def send(frame_bytes, pre_len=7, sfd=True, truncate=None):
         run = [PRE] * pre_len + ([SFD] if sfd else []) + list(frame_bytes)
@@ -131,16 +128,16 @@ def make_stream(W, seed=1, nframes=200, min_gap=12, sweep=True):
         for b in run:
             stream.append((1, b))
 
-    idle(rng.randint(0, 3 * W + 5))       # random start alignment
+    idle(rng.randint(0, 3 * W + 5))       # random starting alignment
 
     plan = []
     if sweep:
-        # every start lane x every end lane, with lengths around the minimum
+        # every start lane x every end lane, lengths near the minimum
         for s in range(W):
             for r in range(W):
                 plan.append(("align", s, r))
         plan += [("good", 64), ("good", 1518), ("good", 65), ("good", 1517)]
-        # tiny frames (fit in one or two words) and an empty one (SFD, then idle)
+        # tiny frames (one or two words) plus an empty one (sfd then idle)
         plan += [("tiny", L) for L in range(1, W + 3)] + [("tiny", 0)]
     kinds = (["good"] * 10 + ["single", "multi", "burst"] * 2 +
              ["runt", "long", "trunc", "nosfd", "junk", "shortpre"])
@@ -153,9 +150,9 @@ def make_stream(W, seed=1, nframes=200, min_gap=12, sweep=True):
         gap = gap_min if rng.random() < 0.4 else rng.randint(gap_min, gap_min + 40)
         if kind == "align":
             _, s, r = item
-            # pad the idle gap so the SFD lands on lane s, and pick a length
-            # so the frame's last byte lands on lane r
-            pos = len(stream) + gap + 7            # where the SFD would go
+            # pad the gap so the sfd lands on lane s, and pick a length so
+            # the last byte lands on lane r
+            pos = len(stream) + gap + 7            # where the sfd would go
             gap += (s - pos) % W
             idle(gap)
             first = len(stream) + 8
@@ -173,7 +170,7 @@ def make_stream(W, seed=1, nframes=200, min_gap=12, sweep=True):
             send(good_frame(rng, rng.randint(5, 63)) if rng.random() < .7
                  else bytes(rng.getrandbits(8) for _ in range(rng.randint(1, 4))))
         elif kind == "tiny":
-            L = item[1]   # 4+ bytes: give it a correct FCS so only the length is wrong
+            L = item[1]   # 4 or more bytes gets a correct fcs so only the length is wrong
             send(good_frame(rng, L) if L >= 4 else bytes(rng.getrandbits(8) for _ in range(L)))
         elif kind == "long":
             send(good_frame(rng, rng.randint(1519, 1700)))
@@ -191,7 +188,7 @@ def make_stream(W, seed=1, nframes=200, min_gap=12, sweep=True):
     idle(gap_min + 2 * W)
     while len(stream) % W:
         stream.append((0, 0))
-    # pack bytes into W-lane words
+    # pack bytes into W lane words
     words = []
     for k in range(0, len(stream), W):
         dv = data = 0
@@ -203,21 +200,19 @@ def make_stream(W, seed=1, nframes=200, min_gap=12, sweep=True):
     return words, stream, notes
 
 
-# --------------------------------------------------------------------------
-# Register-level model of rtl/mac_rx.sv
-# --------------------------------------------------------------------------
+# register level model of rtl/mac_rx.sv
 class RxModel:
     def __init__(self, W, dpipe=1, nparts=4, minlen=64, maxlen=1518):
         assert W in (1, 2, 4, 8, 16, 32, 64)
         assert dpipe in (0, 1, 2)
         self.W, self.dpipe, self.minlen, self.maxlen = W, dpipe, minlen, maxlen
         self.nparts = max(1, min(nparts, W))
-        self.NT = W.bit_length()             # tail stages: sizes W, W/2, ..., 1
+        self.NT = W.bit_length()             # tail stages, sizes W, W/2, ..., 1
         self.D = dpipe + self.NT + 2          # delay line depth
         self.wmask = (1 << W) - 1
         self.dmask = (1 << (8 * W)) - 1
         self.K = crc_a(INIT, W)
-        # part masks for dpipe=2
+        # piece masks for dpipe=2
         bpp = W // self.nparts
         self.part_mask = [((1 << (8 * bpp)) - 1) << (8 * bpp * j) for j in range(self.nparts)]
         self.reset()
@@ -244,7 +239,7 @@ class RxModel:
 
     def step(self, in_dv, in_data):
         W = self.W
-        # ---------------- stage S1: preamble/SFD state machine on r0
+        # s1: preamble/sfd state machine on r0
         st, fm, sfd, off = self.st, 0, 0, 0
         for i in range(W):
             dvi = (self.r0["dv"] >> i) & 1
@@ -262,7 +257,7 @@ class RxModel:
                     st = DROP
         s1_n = dict(data=self.r0["data"], fm=fm, sfd=sfd, off=off)
 
-        # ---------------- align: prev = s2, cur = s1
+        # align: prev = s2, cur = s1
         o = self.s2["off"] if self.s2["sfd"] else self.o_reg
         comb_d = (self.s1["data"] << (8 * W)) | self.s2["data"]
         comb_f = (self.s1["fm"] << W) | self.s2["fm"]
@@ -275,7 +270,7 @@ class RxModel:
         mid_n = (0 if a_last else 1) if emit else self.mid
         a_n = dict(valid=emit, data=a_data, keep=a_keep, first=a_first, last=a_last)
 
-        # ---------------- data half of the CRC (0, 1 or 2 pipeline stages)
+        # crc data half (0, 1 or 2 pipeline stages)
         A = self.a
         p1_n = dict(A, dterm=0, parts=[0] * self.nparts)
         if self.dpipe == 1:
@@ -298,7 +293,7 @@ class RxModel:
         else:
             L = self.p2
 
-        # ---------------- loop half of the CRC + byte counter
+        # crc loop half and byte counter
         n = popcount_prefix(L["keep"], W)
         crc_n = self.crc
         if L["valid"] and not L["last"]:
@@ -311,7 +306,7 @@ class RxModel:
                       crc=INIT if L["first"] else self.crc,
                       data=L["data"], n=n, len=tot)
 
-        # ---------------- tail: last (partial) word, sizes W, W/2, ..., 1
+        # tail: last (partial) word, sizes W, W/2, ..., 1
         for s in range(self.NT):
             k = W >> s
             t = self.t[s]
@@ -326,7 +321,7 @@ class RxModel:
         v_n = dict(valid=tl["valid"], crc_err=int(tl["crc"] != RESIDUE),
                    runt=int(tl["len"] < self.minlen), long=int(tl["len"] > self.maxlen))
 
-        # ---------------- delay line and output register
+        # delay line and output register
         dl_n = [dict(A)] + [dict(x) for x in self.dl[:-1]]
         y = self.dl[-1]
         last_bad = y["valid"] and y["last"]
@@ -339,7 +334,7 @@ class RxModel:
                      long=self.v["long"] if last_bad else 0)
         out_n["bad"] = int(out_n["crc_err"] or out_n["runt"] or out_n["long"])
 
-        # ---------------- clock edge: everything updates at once
+        # clock edge: everything updates at once
         self.r0 = dict(dv=in_dv, data=in_data)
         self.st = st
         self.s1, self.s2 = s1_n, dict(self.s1)
@@ -355,7 +350,7 @@ class RxModel:
 
 
 def popcount_prefix(keep, W):
-    """Number of valid bytes in a word whose valid bytes start at lane 0."""
+    """valid bytes in a word whose valid bytes start at lane 0"""
     n = 0
     for i in range(W):
         if (keep >> i) & 1:
@@ -364,7 +359,7 @@ def popcount_prefix(keep, W):
 
 
 def collect(outputs, W):
-    """Turn a list of output-register snapshots into frames."""
+    """turn a list of output register snapshots into frames"""
     frames, cur, errs = [], None, []
     for o in outputs:
         if not o["valid"]:

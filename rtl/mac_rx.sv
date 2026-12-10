@@ -1,46 +1,43 @@
-// ===========================================================================
-// mac_rx.sv -- Ethernet MAC receiver (receive side), W bytes per clock.
+// mac_rx.sv
+// receive side of an ethernet mac, W bytes per clock
 //
-// One parameterized design covers every version in the proposal:
+// one design covers every version in the proposal:
+//   V1  W=1   DPIPE=0  one byte per cycle, whole crc update in one cycle
+//   V2  W=8   DPIPE=0  8 bytes per cycle, crc not split
+//   V3  W=8   DPIPE=1  8 bytes per cycle, data half of the crc done a cycle early
+//                      and registered so only the loop half is in the loop
+//   V4  W=16  DPIPE=2  16 bytes per cycle, data half spread over two cycles
 //
-//   V1 : W=1,  DPIPE=0   one byte per cycle, whole CRC update in one cycle
-//   V2 : W=8,  DPIPE=0   8 bytes per cycle, CRC not split
-//   V3 : W=8,  DPIPE=1   8 bytes per cycle, data half of CRC computed a cycle
-//                        early and registered (only the loop half is in the loop)
-//   V4 : W=16, DPIPE=2   16 bytes per cycle, data half spread over two cycles
+// in (from the phy, gmii/xgmii style): W bytes on rx_data every clock, byte 0
+//   is bits [7:0] and is first on the wire, one valid bit per byte on rx_dv.
+//   a frame is some 0x55 preamble bytes, one 0xD5 (sfd), the frame bytes,
+//   then rx_dv drops
+// out (to the rest of the nic): frames with byte 0 always in lane 0.
+//   m_keep marks valid bytes (all ones except maybe the last word),
+//   m_first/m_last mark the first and last word, and on the last word m_bad
+//   says to throw the frame away (m_crc_err, m_runt, m_long say why).
+//   the 4 fcs bytes are kept
 //
-// Input  (from the PHY, GMII/XGMII-like): every clock, W bytes on rx_data
-//        (byte 0 = bits [7:0] = first on the wire) and one valid bit per
-//        byte on rx_dv. A frame is: optional 0x55 preamble bytes, one 0xD5
-//        (SFD), then the frame bytes, then rx_dv goes low.
-// Output (to the rest of the NIC): frames with byte 0 always in lane 0,
-//        m_keep marks valid bytes (all ones except maybe the last word),
-//        m_first / m_last mark the first and last word of each frame, and on
-//        the last word m_bad says whether the frame should be thrown away
-//        (m_crc_err / m_runt / m_long say why). The 4 FCS bytes are kept.
+// assumes at least W idle bytes between the end of one frame and the next
+// 0xD5. real ethernet has a 12 byte gap plus preamble so W <= 16 is fine
 //
-// Assumption: between the last byte of one frame and the 0xD5 of the next
-//        there are at least W idle (rx_dv=0) bytes. Normal Ethernet has at
-//        least 12 bytes of gap plus the preamble, so W <= 16 is always fine.
+// pipeline (each step is a register):
+//   r0 > s1 > s2 > align > a > crc data half (DPIPE regs) > crc loop > t[0]
+//   > tail stages > t[NT] > v
+//   a > delay line (D regs) > out    data waits here for the verdict
 //
-// Pipeline (every arrow is a register):
-//   r0 -> [S1 find SFD] -> s1 -> s2 -> [ALIGN] -> a -> [CRC data half,
-//   DPIPE regs] -> [CRC loop] -> t[0] -> [tail stages] -> t[NT] -> v
-//   a -> delay line (D regs) -> out      (data waits here for the verdict)
-//
-// This file is a line-by-line translation of model/mac_model.py (RxModel).
-// ===========================================================================
+// this is a line by line translation of RxModel in model/mac_model.py
 module mac_rx
   import crc32_pkg::*;
 #(
   parameter int W      = 8,     // bytes per clock: 1, 2, 4, 8 or 16
-  parameter int DPIPE  = 1,     // 0: CRC unsplit, 1: split, 2: data half over 2 cycles
-  parameter int NPARTS = 4,     // for DPIPE=2: how many pieces the data half is cut into
-  parameter int MINLEN = 64,    // shorter frames are runts (length includes FCS)
-  parameter int MAXLEN = 1518   // longer frames are too long
+  parameter int DPIPE  = 1,     // 0 unsplit, 1 split, 2 data half over 2 cycles
+  parameter int NPARTS = 4,     // DPIPE=2 only: how many pieces the data half gets cut into
+  parameter int MINLEN = 64,    // shorter is a runt (length includes fcs)
+  parameter int MAXLEN = 1518   // longer is too long
 )(
   input  logic             clk,
-  input  logic             rst,        // synchronous, active high
+  input  logic             rst,        // sync, active high
 
   input  logic [W-1:0]     rx_dv,
   input  logic [8*W-1:0]   rx_data,
@@ -56,14 +53,14 @@ module mac_rx
   output logic             m_long
 );
 
-  // ---------------------------------------------------------------- sizes
+  // sizes
   localparam int OW  = (W > 1) ? $clog2(W) : 1;   // bits for a lane number
   localparam int NW  = $clog2(W + 1);             // bits for a byte count 0..W
   localparam int NT  = $clog2(W) + 1;             // tail stages: W, W/2, ..., 1
-  localparam int D   = DPIPE + NT + 2;            // delay-line depth
-  localparam int NP  = (NPARTS < W) ? NPARTS : W; // data-half pieces (DPIPE=2)
+  localparam int D   = DPIPE + NT + 2;            // delay line depth
+  localparam int NP  = (NPARTS < W) ? NPARTS : W; // data half pieces (DPIPE=2)
   localparam int BPP = W / NP;                    // bytes per piece
-  localparam int MB  = CRC_MAXBYTES;              // width of crc_b() input, bytes
+  localparam int MB  = CRC_MAXBYTES;              // width of crc_b input in bytes
 
   // synthesis translate_off
   initial begin
@@ -75,7 +72,7 @@ module mac_rx
 
   typedef enum logic [1:0] {S_IDLE = 2'd0, S_PRE = 2'd1, S_FRAME = 2'd2, S_DROP = 2'd3} st_t;
 
-  // One word of an aligned frame, as it moves down the pipeline
+  // one aligned word as it moves down the pipe
   typedef struct packed {
     logic             valid;
     logic             first;
@@ -84,28 +81,28 @@ module mac_rx
     logic [8*W-1:0]   data;
   } word_t;
 
-  // One frame's last word moving through the tail stages
+  // a frame's last word going through the tail stages
   typedef struct packed {
     logic             valid;
     logic [31:0]      crc;
     logic [8*W-1:0]   data;
-    logic [NW-1:0]    n;      // number of valid bytes in the last word, 1..W
-    logic [15:0]      len;    // whole frame length in bytes (saturates)
+    logic [NW-1:0]    n;      // valid bytes in the last word, 1..W
+    logic [15:0]      len;    // frame length in bytes, saturates
   } tail_t;
 
-  // put a W-byte word in the low bytes of the wide crc_b() input
+  // put a W byte word in the low bytes of the wide crc_b input
   function automatic logic [8*MB-1:0] zext(input logic [8*W-1:0] x);
     zext = '0;
     zext[8*W-1:0] = x;
   endfunction
 
-  // keep only bytes [j*BPP, (j+1)*BPP) of a word, zero everything else
+  // keep only piece j of the word (BPP bytes), zero the rest
   function automatic logic [8*MB-1:0] piece(input logic [8*W-1:0] x, input int j);
     piece = '0;
     piece[8*BPP*j +: 8*BPP] = x[8*BPP*j +: 8*BPP];
   endfunction
 
-  // one tail stage: if bit k of n is set, fold the next k bytes into the CRC
+  // one tail stage: if bit k of n is set, fold the next k bytes into the crc
   function automatic tail_t tail_step(input tail_t t, input int k);
     tail_t           r;
     logic [8*MB-1:0] blk;
@@ -119,7 +116,7 @@ module mac_rx
     return r;
   endfunction
 
-  // ======================================================== r0: input register
+  // r0: input register
   logic [W-1:0]   r0_dv;
   logic [8*W-1:0] r0_data;
 
@@ -129,10 +126,10 @@ module mac_rx
     r0_data <= rx_data;
   end
 
-  // ======================================== S1: preamble / SFD state machine
-  // Walks the W lanes in order, exactly like a byte-at-a-time receiver would.
-  // fm[i] = 1 if lane i is a frame byte. If an SFD is seen in this word,
-  // sfd=1 and off = the lane where the frame's first byte sits (mod W).
+  // s1: preamble/sfd state machine
+  // walks the lanes in order, same as a one byte at a time receiver would.
+  // fm[i] is 1 if lane i is a frame byte. if this word has the sfd, sfd=1
+  // and off is the lane the frame's first byte lands in (mod W)
   st_t            st_q, st_v;
   logic [W-1:0]   fm_v;
   logic           sfd_v;
@@ -177,11 +174,11 @@ module mac_rx
     s2_data <= s1_data;
   end
 
-  // ================================================ ALIGN: shift frame to lane 0
-  // Looks at two words at once: prev = s2 (older), cur = s1 (newer). The
-  // aligned word is the W bytes starting at lane o of prev. The offset only
-  // changes once the word holding the SFD has moved into prev, so the last
-  // word of the previous frame is still shifted by the old offset.
+  // align: shift the frame so byte 0 is in lane 0
+  // looks at two words at once, prev = s2 (older) and cur = s1 (newer).
+  // the aligned word is the W bytes starting at lane o of prev. the offset
+  // only changes once the sfd word has moved into prev, so the last word of
+  // the previous frame still gets the old offset
   logic [OW-1:0]    o_q, o_eff;
   logic             mid_q, mid_n;
   logic [16*W-1:0]  comb_d;
@@ -196,7 +193,7 @@ module mac_rx
     a_n.data  = comb_d[8*o_eff +: 8*W];
     a_n.keep  = comb_f[o_eff +: W];
     emit      = a_n.keep[0];
-    nxt       = s1_fm[o_eff];            // does the frame go on past this word?
+    nxt       = s1_fm[o_eff];            // does the frame keep going past this word?
     a_n.valid = emit;
     a_n.last  = emit & ~nxt;
     a_n.first = emit & ~mid_q;
@@ -215,19 +212,19 @@ module mac_rx
     end
   end
 
-  // ============================ CRC, data half: B_W * data (DPIPE regs deep)
-  // L / L_dterm = the word and its data term as seen by the CRC loop.
+  // crc data half: B_W * data, DPIPE regs deep
+  // L and L_dterm are the word and its data term as the crc loop sees them
   word_t       L;
   logic [31:0] L_dterm;
 
   generate
     if (DPIPE == 0) begin : g_dp0
-      // V1/V2: data half is computed in the same cycle as the loop
+      // V1/V2: data half in the same cycle as the loop
       assign L       = a_q;
       assign L_dterm = crc_b(zext(a_q.data), W);
 
     end else if (DPIPE == 1) begin : g_dp1
-      // V3: data half computed one cycle early and registered
+      // V3: data half done a cycle early and registered
       word_t       p1_q;
       logic [31:0] p1_dterm;
       always_ff @(posedge clk) begin
@@ -239,7 +236,7 @@ module mac_rx
       assign L_dterm = p1_dterm;
 
     end else begin : g_dp2
-      // V4: data half split into NP pieces (cycle 1), pieces XORed (cycle 2)
+      // V4: data half cut into NP pieces in cycle 1, pieces xored in cycle 2
       word_t       p1_q, p2_q;
       logic [31:0] p1_part [NP];
       logic [31:0] p2_dterm, p2_dterm_n;
@@ -264,10 +261,10 @@ module mac_rx
     end
   endgenerate
 
-  // ===================================================== CRC, loop half
-  // crc_q holds the CRC of every full word of the current frame so far.
-  // This is the only feedback loop in the design:
-  //     crc_q <= (first ? A_W*INIT : A_W*crc_q) ^ L_dterm
+  // crc loop half
+  // crc_q is the crc of every full word of the frame so far.
+  // this is the only feedback loop in the whole design:
+  //   crc_q <= (first ? A_W*INIT : A_W*crc_q) ^ L_dterm
   logic [31:0]   crc_q;
   logic [15:0]   cnt_q, tot;
   logic [NW-1:0] n;
@@ -292,10 +289,10 @@ module mac_rx
     end
   end
 
-  // ===================================================== tail: the last word
-  // The last word has n = 1..W valid bytes. Write n in binary and add them
-  // one power of two at a time: stage s handles a block of W>>s bytes if that
-  // bit of n is set. This happens once per frame, outside the loop.
+  // tail: the last word
+  // the last word has n = 1..W valid bytes. write n in binary and fold in one
+  // power of two at a time, stage s does a block of W>>s bytes if that bit of
+  // n is set. only happens once per frame, outside the loop
   tail_t t_q [NT+1];
 
   always_ff @(posedge clk) begin
@@ -311,7 +308,7 @@ module mac_rx
     end
   end
 
-  // ===================================================== verdict
+  // verdict
   logic v_valid, v_crc_err, v_runt, v_long;
 
   always_ff @(posedge clk) begin
@@ -325,9 +322,9 @@ module mac_rx
     end
   end
 
-  // ============================================ delay line + output register
-  // The data waits D cycles so its last word comes out together with the
-  // verdict. No frame buffer is needed.
+  // delay line and output register
+  // data waits D cycles so its last word comes out with the verdict.
+  // no frame buffer needed
   word_t dl_q [D];
   word_t y;
   logic  y_end;

@@ -1,25 +1,24 @@
-# =============================================================================
-# synth.tcl -- Builds every version for an FPGA and measures it.
+# synth.tcl
+# builds every version for an fpga and measures it
 #
 #   vivado -mode batch -source scripts/synth.tcl
 #   vivado -mode batch -source scripts/synth.tcl -tclargs <part> <period_ns> [quick]
 #
-# No board is needed: each version is synthesized, placed and routed
-# "out of context" (as a block on its own, no pins), and the timing report
-# says how fast it could be clocked.
+# no board needed. each version gets synthesized, placed and routed out of
+# context (as a block on its own, no pins) and the timing report says how
+# fast it could be clocked
 #
-#   part       FPGA to target. Default xc7a100tcsg324-1 (Artix-7, the chip on
-#              the Arty A7 board; free in Vivado ML Standard).
-#   period_ns  Clock period to ask for. Set it a bit faster than the design
-#              can go so Vivado tries hard; the max clock is then worked out
-#              as 1000 / (period - WNS) MHz. Default 2.5 ns (400 MHz).
-#   quick      Only the four main versions plus a short CRC sweep.
+#   part       fpga to target. default xc7a100tcsg324-1 (artix 7, the chip on
+#              the arty a7, free in vivado ml standard)
+#   period_ns  clock period to ask for. set it a bit faster than the design
+#              can go so vivado tries hard, then max clock is
+#              1000 / (period minus WNS) MHz. default 2.5 ns (400 MHz)
+#   quick      just the four main versions and a short crc sweep
 #
-# Output: build/synth/results.csv, plus one folder per version with the full
-# timing and utilization reports. Then run:
+# output is build/synth/results.csv plus a folder per version with the full
+# timing and utilization reports. then run
 #   python3 model/report.py build/synth/results.csv
-# to get the tables and plots.
-# =============================================================================
+# for the tables and plots
 set root  [file normalize [file join [file dirname [info script]] ..]]
 set out   [file join $root build synth]
 file mkdir $out
