@@ -62,7 +62,7 @@ def main():
             md.append(f"| {r['name']} | {r['W']} | {SPLIT[r['DPIPE']]} | {r['fmax_mhz']:.0f} "
                       f"| {r['gbps']:.2f} | {lat} | {lat * 1000 / r['fmax_mhz']:.1f} | {r['luts']} "
                       f"| {r['ffs']} | {r['logic_levels']} "
-                      f"| {short_pin(r['start'])} → {short_pin(r['end'])} |")
+                      f"| {short_pin(r['start'])} to {short_pin(r['end'])} |")
         md.append("")
     if crc:
         md += ["## CRC loop only (crc_loop_bench)", "",
@@ -71,9 +71,9 @@ def main():
         for r in sorted(crc, key=lambda r: (r["W"], r["DPIPE"])):
             md.append(f"| {r['W']} | {SPLIT[r['DPIPE']]} | {r['fmax_mhz']:.0f} | {r['gbps']:.1f} "
                       f"| {r['luts']} | {r['ffs']} | {r['logic_levels']} "
-                      f"| {short_pin(r['start'])} → {short_pin(r['end'])} |")
+                      f"| {short_pin(r['start'])} to {short_pin(r['end'])} |")
         md.append("")
-    with open(os.path.join(outdir, "results.md"), "w") as f:
+    with open(os.path.join(outdir, "results.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(md))
     print("\n".join(md))
 
@@ -88,7 +88,7 @@ def main():
                        f"{r['lat']} & {r['luts']} & {r['ffs']} \\\\")
         tex += [r"\bottomrule", r"\end{tabular}", r"\label{tab:results}", r"\end{center}",
                 r"\end{table}"]
-        with open(os.path.join(outdir, "results_table.tex"), "w") as f:
+        with open(os.path.join(outdir, "results_table.tex"), "w", encoding="utf-8") as f:
             f.write("\n".join(tex) + "\n")
 
     if crc:
