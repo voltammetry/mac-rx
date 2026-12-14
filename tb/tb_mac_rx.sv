@@ -6,7 +6,8 @@
 // dumps every output word to another file. model/check_sim.py then rebuilds
 // the frames and checks them bit for bit against the reference model
 //
-// plusargs: +STIM=<input file> +OUT=<output file>
+// reads stim.txt and writes out.txt in the run folder by default,
+// or pick files with +STIM=<input file> +OUT=<output file>
 // params (xelab -generic_top): W, DPIPE
 `timescale 1ns/1ps
 
