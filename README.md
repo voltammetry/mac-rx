@@ -80,6 +80,9 @@ python3 run_model_tests.py      # check the architecture on thousands of frames
   oversize, truncated frames, missing SFD, short preambles and junk. Deliberately
   planted bugs are caught.
 * SystemVerilog: written as a line-by-line translation of the register-level
-  model. **It has not been run through a simulator yet. `scripts/sim.tcl`
-  is the first time it runs.** If something fails to compile or a test fails,
-  the messages in the log point to the line.
+  model. All 7 receiver versions and all 21 CRC versions pass in Vivado's
+  simulator (`scripts/sim.tcl`).
+* Timing: every version has been placed and routed out of context in Vivado
+  2025.2 for an Artix-7 (xc7a100tcsg324-1). At 8 bytes per clock, the receiver
+  runs at 204 to 211 MHz, and 10G Ethernet needs 156.25 MHz. All the numbers
+  are in `results/results.md`.
