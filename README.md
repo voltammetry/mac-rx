@@ -11,7 +11,6 @@ CRC-only test block that goes up to 64 bytes (512 bits) per clock.
 | V3      | `W=8  DPIPE=1`        | 8 bytes per clock, data half of the CRC registered early|
 | V4      | `W=16 DPIPE=2`        | 16 bytes per clock, data half spread over two cycles    |
 
-Read **docs/DESIGN_GUIDE.md** for how and why everything works.
 
 ## Folder layout
 
@@ -29,7 +28,6 @@ model/check_sim.py      checks the testbench output
 model/report.py         turns synthesis results into tables and plots
 scripts/sim.tcl         runs every simulation in Vivado's simulator
 scripts/synth.tcl       synthesizes + places + routes every version, records Fmax/area
-docs/DESIGN_GUIDE.md    the explanation
 ```
 
 ## What you need
